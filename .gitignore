@@ -1,0 +1,14 @@
+# OS / shell junk
+*.stackdump
+Thumbs.db
+.DS_Store
+desktop.ini
+
+# Editor
+.idea/
+.vscode/
+*.iml
+
+# Temp
+*.tmp
+*.log

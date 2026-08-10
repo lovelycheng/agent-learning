@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Agent 术语表 · Glossary</title>
+<link rel="stylesheet" href="../assets/lesson.css">
+<style>
+  dl.glossary dt { font-weight: 600; margin-top: 1.3em; font-size: 1.05rem; }
+  dl.glossary dt .en-term { color: var(--accent); }
+  dl.glossary dd { margin-left: 0; color: var(--ink-soft); margin-top: .2em; }
+  dl.glossary dd .eg { display:block; font-size: .88rem; color: var(--ink-faint); margin-top:.25em; font-style: italic; }
+  .tag { display:inline-block; font-size:.7rem; padding:.05em .5em; border-radius:3px; background:var(--accent-soft); color:var(--accent); margin-left:.5em; vertical-align:middle; letter-spacing:.03em;}
+</style>
+</head>
+<body>
+
+<h1>Agent 术语表</h1>
+<p class="subtitle">Glossary · 随课程持续扩充 · 中英对照 · 配合电商落地场景理解</p>
+
+<p>这份表收录课程里出现的关键术语。每个词给：<strong>英文原词 → 中文 → 一句话本质 → 你工作里的对应例子</strong>。后续课程遇到新词会持续补进来。</p>
+
+<h2>核心概念</h2>
+<dl class="glossary">
+
+  <dt><span class="en-term">Agent（智能体）</span><span class="tag">第 0001 课</span></dt>
+  <dd>LLM 在循环中<strong>自主决定</strong>下一步调用什么工具、传什么参数，直到任务完成的系统。
+  <span class="eg">例：开放问题"排查抖音订单 xxx 为何没发券"——路径不可预知，由 LLM 根据每步结果决定下一步。</span></dd>
+
+  <dt><span class="en-term">Workflow（工作流）</span><span class="tag">第 0001 课</span></dt>
+  <dd>LLM 和工具通过<strong>预定义的代码路径</strong>编排起来的系统。路径固定、可预测。
+  <span class="eg">例：抖音券自动发券——来订单→查单→校验→发券，步骤写死。</span></dd>
+
+  <dt><span class="en-term">Agentic system（智能体系统）</span><span class="tag">术语</span></dt>
+  <dd>Anthropic 对 workflow 和 agent 的统称。凡是用 LLM + 工具完成任务的系统都算。</dd>
+
+  <dt><span class="en-term">ReAct（Reasoning + Acting）</span><span class="tag">第 0001 课</span></dt>
+  <dd>Agent 的基本循环：<strong>思考 → 行动（调工具）→ 观察结果 → 再思考</strong>，直到给出答案。所有 Agent 框架的底层都是它。
+  <span class="eg">出自论文 <a href="https://arxiv.org/abs/2210.03629">Yao et al., 2022</a>。</span></dd>
+
+  <dt><span class="en-term">Tool / Function Calling（工具调用）</span><span class="tag">第 0002 课</span></dt>
+  <dd>LLM 不直接执行动作，而是输出一个结构化的"调用请求"（工具名 + 参数 JSON），由你的代码真正去执行，再把结果喂回给 LLM。
+  <span class="eg">对应你的：queryOrder()、checkCouponStatus()、issueCoupon() 这些 Service 方法被包装成工具。</span></dd>
+
+  <dt><span class="en-term">Augmented LLM（增强型 LLM）</span><span class="tag">参考文档</span></dt>
+  <dd>被检索（retrieval）、工具（tools）、记忆（memory）增强的 LLM，是 agentic system 的基本构建块。</dd>
+</dl>
+
+<h2>增强单次调用的手段</h2>
+<dl class="glossary">
+
+  <dt><span class="en-term">Retrieval（检索）</span><span class="tag">关键</span></dt>
+  <dd>调用 LLM <strong>之前</strong>，先用自己的确定性代码（SQL/ES/Feign）把相关事实查出来，拼进 prompt。让 LLM 基于事实回答而非编造。
+  <span class="eg">例：答"订单退款到哪了"前，先查 refundService 拿到真实状态塞进 prompt。</span></dd>
+
+  <dt><span class="en-term">RAG（Retrieval-Augmented Generation，检索增强生成）</span><span class="tag">关键</span></dt>
+  <dd>Retrieval 的一种典型形态：从<strong>文档/向量库</strong>里检索相关片段，增强 LLM 的回答。思想和 retrieval 完全一致，只是数据源是文档。
+  <span class="eg">例：把售后 SOP 文档向量化，用户提问时先检索相关段落再给 LLM。</span></dd>
+
+  <dt><span class="en-term">In-context examples / Few-shot（上下文示例）</span><span class="tag">关键</span></dt>
+  <dd>在 prompt 里给几个"输入→正确输出"的样例，LLM 会模仿其判断逻辑。不训练、不微调就能"教会"模型你的业务标准。
+  <span class="eg">例：给 3 条售后留言分类的样例，LLM 就能照样给新留言分类。</span></dd>
+
+  <dt><span class="en-term">Hallucination（幻觉）</span><span class="tag">术语</span></dt>
+  <dd>LLM 在缺乏事实依据时编造出听起来合理但错误的回答。Retrieval / RAG 的主要目的之一就是消除它。</dd>
+</dl>
+
+<h2>工具设计与落地</h2>
+<dl class="glossary">
+
+  <dt><span class="en-term">Poka-yoke（防错 / 防呆设计）</span><span class="tag">参考文档</span></dt>
+  <dd>日语 ポカヨケ，丰田生产方式的防错概念：<strong>不靠人小心，而把结构设计成"根本错不了"</strong>。在 Agent 里指把工具参数设计成模型很难用错（枚举代替自由文本、强制绝对路径、参数名明确表意）。
+  <span class="eg">Anthropic 实例：把工具改成只接受绝对路径后，模型再没因相对路径出错。</span></dd>
+
+  <dt><span class="en-term">ACI（Agent-Computer Interface）</span><span class="tag">参考文档</span></dt>
+  <dd>类比 HCI（人机界面）：你为人设计易用的 UI，也要为 Agent 设计"对模型友好"的工具接口。工具的命名、参数、文档、示例都属于 ACI。
+  <span class="eg">原则：像给团队初级工程师写 docstring 一样写工具描述。</span></dd>
+
+  <dt><span class="en-term">Ground truth（真实反馈）</span><span class="tag">参考文档</span></dt>
+  <dd>Agent 执行每一步后，从环境拿到的<strong>真实结果</strong>（工具返回值、代码执行结果），用来评估进展。是连接"行动"和"下一轮思考"的桥梁。</dd>
+
+  <dt><span class="en-term">Guardrails（护栏）</span><span class="tag">参考文档</span></dt>
+  <dd>防止 Agent 行为出格的程序化约束：输入/输出校验、内容筛查、权限控制、停止条件等。
+  <span class="eg">例：一个模型处理查询、另一个并行筛查不当内容；或给 Agent 设最大迭代次数。</span></dd>
+
+  <dt><span class="en-term">MCP（Model Context Protocol）</span><span class="tag">第 0004 课</span></dt>
+  <dd>Anthropic 推出的开放协议：让开发者用统一方式把工具/数据源暴露给 LLM 应用。写好一个 MCP Server，任何兼容的 Agent 都能接入。
+  <span class="eg">对应你的落地：把现有微服务能力包成 MCP Server 给 Agent 用。</span></dd>
+</dl>
+
+<h2>Workflow 的五种模式（来自 Anthropic）</h2>
+<dl class="glossary">
+  <dt><span class="en-term">Prompt chaining（提示链）</span></dt>
+  <dd>任务拆成固定步骤，上一步输出喂给下一步，中间可加程序化"关卡"检查。<span class="eg">用延迟换准确率。</span></dd>
+
+  <dt><span class="en-term">Routing（路由）</span></dt>
+  <dd>先分类输入，再导向专门的下游任务。<span class="eg">例：简单问题给小模型、难题给大模型以控成本。</span></dd>
+
+  <dt><span class="en-term">Parallelization（并行化）</span></dt>
+  <dd>子任务并行跑再聚合。两种：<strong>Sectioning</strong>（拆独立子任务并行）/ <strong>Voting</strong>（同任务跑多次取共识）。</dd>
+
+  <dt><span class="en-term">Orchestrator-workers（编排者-工作者）</span></dt>
+  <dd>中央 LLM <strong>动态拆任务</strong>、派给 worker、综合结果。与并行化的区别：子任务<strong>不预定义</strong>，由编排者根据输入现决定。</dd>
+
+  <dt><span class="en-term">Evaluator-optimizer（评估者-优化者）</span></dt>
+  <dd>一个 LLM 生成、另一个评估反馈，循环打磨。适合有明确评估标准、迭代有收益的场合。</dd>
+</dl>
+
+<hr>
+<p style="font-size:.82rem;color:var(--ink-faint);">
+📖 持续更新。遇到新术语随时让我补进来。配套：<a href="../lessons/0001-what-is-an-agent.html">第 0001 课</a> · <a href="building-effective-agents.html">《Building Effective Agents》中英对照</a>
+</p>
+
+</body>
+</html>

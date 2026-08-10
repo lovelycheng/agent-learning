@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 0001 课 · Agent 到底是什么</title>
+<link rel="stylesheet" href="../assets/lesson.css">
+</head>
+<body>
+
+<h1>Agent 到底是什么</h1>
+<p class="subtitle">第 0001 课 · 从零建立对 Agent 的正确心智模型 · 约 10 分钟</p>
+
+<p>
+学 Agent 最容易掉的坑，是一开始就被各种框架名词（LangChain、AutoGen、CrewAI……）淹没，却没人回答最根本的问题：<strong>Agent 和你已经写过的 ChatGPT 调用，本质区别是什么？</strong>这节课只解决这一件事。
+</p>
+
+<h2>一个你熟悉的场景</h2>
+
+<p>
+假设你要在后端做一个功能：<em>"用户问：'我上个月那张未支付的订单，帮我看看还能不能享受新人优惠券？'"</em>
+</p>
+
+<p>如果只用<strong>单次 LLM 调用</strong>（一次 prompt → 一次回答），你只能这样写：</p>
+
+<pre><code>String prompt = "用户问：我上个月未支付的订单还能用新人券吗？请回答。";
+String answer = chatClient.call(prompt);   // LLM 只能靠"猜"
+</code></pre>
+
+<p>
+问题在于：LLM 不知道这个用户是谁、有什么订单、券的规则是什么——它只能编造一个听起来合理的回答。这就是俗称的<strong>幻觉</strong>。
+</p>
+
+<p>
+要答对，系统必须先去<strong>查订单</strong>、再<strong>查券规则</strong>，最后把事实喂给 LLM 组织语言。而"先查什么、再查什么"这个决策，如果写死在代码里，就是普通的工作流；如果<strong>交给 LLM 自己决定</strong>，就是 Agent。
+</p>
+
+<div class="callout">
+<span class="label">核心定义</span>
+<strong>Agent = LLM 在循环中自主决定"下一步调用什么工具、传什么参数"，直到任务完成。</strong>
+</div>
+
+<h2>Agent 循环：一张图看懂</h2>
+
+<figure>
+<div class="loop-diagram">
+  <span class="loop-node llm">LLM<br>（思考）</span>
+  <span class="loop-arrow">→</span>
+  <span class="loop-node tool">工具调用<br>（行动）</span>
+  <span class="loop-arrow">→</span>
+  <span class="loop-node">观察结果<br>（反馈）</span>
+  <span class="loop-arrow">→</span>
+  <span class="loop-node llm">LLM<br>（再思考）</span>
+  <span class="loop-arrow">→</span>
+  <span class="loop-node">…直到给出最终回答</span>
+</div>
+<figcaption>这就是著名的 <strong>ReAct 循环</strong>（Reasoning + Acting，<a href="https://arxiv.org/abs/2210.03629">Yao et al., 2022</a>）。所有 Agent 框架，剥到底都是这个循环的封装。</figcaption>
+</figure>
+
+<p>用上面那个订单的例子走一遍：</p>
+
+<ol>
+  <li><strong>LLM 思考</strong>："要回答这个问题，我需要先知道用户上个月的未支付订单。" → 决定调用 <code>queryOrders(userId, status=UNPAID, lastMonth)</code></li>
+  <li><strong>系统执行</strong>：真正去调你的订单服务，拿到订单号 #12345，商品是某车型</li>
+  <li><strong>LLM 再思考</strong>："订单有了，现在需要查这个用户能不能用新人券。" → 决定调用 <code>checkCouponEligibility(userId, couponType=NEW_USER)</code></li>
+  <li><strong>系统执行</strong>：调优惠券服务，返回"不符合：用户已下过首单"</li>
+  <li><strong>LLM 最终回答</strong>："您上个月的订单 #12345 尚未支付，但很抱歉，您已完成过首单，不再符合新人券条件……"</li>
+</ol>
+
+<p>
+注意第 1 步和第 3 步——<strong>调哪个工具、传什么参数，是 LLM 自己决定的</strong>，不是你 if-else 写死的。这就是 Agent 和普通编排代码的分水岭。
+</p>
+
+<h2>Workflow vs Agent：别过度设计</h2>
+
+<p>
+Anthropic 在 <a href="https://www.anthropic.com/research/building-effective-agents">《Building Effective Agents》</a>里反复强调一个让新手意外的观点：
+</p>
+
+<blockquote>
+"Find the simplest solution possible, and only increase complexity when needed."
+（永远先找最简单的方案，只在必要时才增加复杂度。）
+</blockquote>
+
+<table>
+  <tr><th></th><th>Workflow（工作流）</th><th>Agent</th></tr>
+  <tr><td><strong>路径</strong></td><td>你预先编排好的</td><td>LLM 动态决定的</td></tr>
+  <tr><td><strong>适用</strong></td><td>步骤固定、可预测的任务</td><td>步骤数不定、依赖上下文的任务</td></tr>
+  <tr><td><strong>成本/延迟</strong></td><td>低且可控</td><td>高且波动</td></tr>
+  <tr><td><strong>例子</strong></td><td>"先查订单再查券"（写死顺序）</td><td>"帮用户搞定售后问题"（路径未知）</td></tr>
+</table>
+
+<div class="callout">
+<span class="label">对你落地很关键</span>
+在企业后端，<strong>90% 的场景用 Workflow 就够了</strong>（确定性的、好测试、好监控）。Agent 留给真正"路径不可预知"的场景。后面课程我们会反复练习这个判断。
+</div>
+
+<h2>小测验 · 检验一下理解</h2>
+
+<div class="quiz" data-answer="2">
+  <p class="q-title">1. Agent 和普通 LLM 调用的本质区别是？</p>
+  <button class="q-option">Agent 用的模型更大更强更贵</button>
+  <button class="q-option">Agent 可以联网查询实时数据</button>
+  <button class="q-option">LLM 自主决定调用工具步骤</button>
+  <button class="q-option">Agent 运行速度比普通调用快</button>
+  <p class="q-feedback"
+     data-correct="✓ 对。核心就是 LLM 在循环里自主决策'下一步做什么'，其他都是衍生特征。"
+     data-wrong="✗ 再想想——关键在'谁来决定流程'。模型大小、联网、速度都不是本质。"></p>
+</div>
+
+<div class="quiz" data-answer="1">
+  <p class="q-title">2. 需求："用户退款时，先校验订单状态，再调支付网关退款，最后发 MQ 通知"——这更适合做成？</p>
+  <button class="q-option">一个自主规划路径的 Agent</button>
+  <button class="q-option">步骤写死的确定性工作流</button>
+  <button class="q-option">一个纯提示词的单次调用</button>
+  <button class="q-option">多个 Agent 并行协作完成</button>
+  <p class="q-feedback"
+     data-correct="✓ 对。步骤固定、可预测，写死的工作流更可控、好测试。Agent 是杀鸡用牛刀。"
+     data-wrong="✗ 步骤已经完全确定（校验→退款→通知），没有需要 LLM 决策的分支，用 Agent 反而增加不可控性。"></p>
+</div>
+
+<div class="quiz" data-answer="0">
+  <p class="q-title">3. 在 ReAct 循环里，"Observation（观察）"指的是？</p>
+  <button class="q-option">工具执行后返回给 LLM 的结果</button>
+  <button class="q-option">用户盯着屏幕看 Agent 运行</button>
+  <button class="q-option">LLM 对用户输入的初步理解</button>
+  <button class="q-option">系统日志里记录的调用链路</button>
+  <p class="q-feedback"
+     data-correct="✓ 对。Observation 就是工具结果喂回给 LLM，作为下一轮 Reasoning 的输入。"
+     data-wrong="✗ Observation 特指'工具执行的返回结果'，它是循环中连接 Acting 和下一轮 Reasoning 的桥梁。"></p>
+</div>
+
+<h2>动手任务 · 5 分钟</h2>
+
+<p>
+打开你工作区里的 <code>mss-coupon-service</code> 或任意一个你熟的微服务，找<strong>一个</strong>真实业务场景，回答两个问题（不用写代码，写在纸上或笔记里）：
+</p>
+
+<ol>
+  <li>这个场景如果交给 Agent 做，LLM 需要<strong>调用哪些工具</strong>（对应你现有的哪些 Service/Mapper 方法）？</li>
+  <li>这个场景的<strong>路径是固定的还是不可预知的</strong>？——由此判断它该用 Workflow 还是 Agent？</li>
+</ol>
+
+<p>想好后，可以来找我核对：把你的场景描述发给我，我帮你判断选型是否合理，并指出你漏掉的工具。</p>
+
+<h2>延伸阅读（这节课的权威来源）</h2>
+
+<ul>
+  <li>📄 <strong><a href="https://www.anthropic.com/research/building-effective-agents">Anthropic — Building Effective Agents</a></strong>：本课的主要依据，15 分钟读完，强烈建议通读。</li>
+  <li>📄 <a href="https://arxiv.org/abs/2210.03629">ReAct 论文</a>（可选）：想深挖原理再读，摘要和图 1 就够了。</li>
+</ul>
+
+<div class="callout">
+<span class="label">下一步</span>
+下一课（0002）我们会动手：在你的环境里写一个<strong>最小可跑的 Tool Calling demo</strong>——让 LLM 通过 Function Calling 查一次真实数据库，亲眼看到上面那个循环转起来。
+<br><br>
+💡 <strong>有任何不清楚的地方，直接问我。</strong> 比如"LLM 怎么知道有哪些工具可以调？"——这正是下一课的开头，但你现在问，我现在就答。
+</div>
+
+<div class="lesson-nav">
+  <span>← 第一课</span>
+  <span>下一课：Tool Calling 动手 →</span>
+</div>
+
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

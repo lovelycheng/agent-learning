@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{英文标题}} · {{中文标题}}（中英文对照）</title>
+<link rel="stylesheet" href="../assets/lesson.css">
+<style>
+  /* ===== 双语对照文档专用样式（所有 reference/*.html 双语版统一使用） ===== */
+  .en { color: #555; font-size: .92rem; margin-top: .15em; }
+  .zh { margin-bottom: .35em; }
+  .pair { margin-bottom: 1.3em; }
+  .term { font-weight: 600; }
+  .bilingual h2 { margin-top: 2.4em; }
+  .bilingual h3 { margin-top: 1.9em; }
+  .src-note {
+    font-size: .82rem; color: var(--ink-faint);
+    border-bottom: 1px solid var(--rule); padding-bottom: 1em; margin-bottom: 2em;
+  }
+  ul.tight li { margin-bottom: .5em; }
+</style>
+</head>
+<body class="bilingual">
+
+<h1>{{英文标题}}<br>{{中文标题}}</h1>
+<p class="subtitle">{{来源机构/作者}} · 原文发表于 {{日期}} · 中英文对照参考</p>
+
+<p class="src-note">
+原文：<a href="{{原文URL}}">{{原文URL}}</a><br>
+作者：{{作者}} · 中文为辅助阅读翻译，关键术语保留英文原词。本文档配套课程：<a href="../lessons/{{相关课程}}.html">{{课程名}}</a>
+</p>
+
+<!-- ============================================================
+     正文规则（对照格式约定）：
+     1. 每个语义段落包一个 <div class="pair">：
+        - <p class="zh"> 中文在上（正文字号，易读）
+        - <p class="en"> 英文原文在下（小一号灰字）
+     2. 列表项对照用 <li class="pair">，内部用 <span class="zh"> / <span class="en"> + <br>
+     3. 关键术语第一次出现：<span class="term">English term（中文）</span>，之后保留英文原词
+     4. 原文的 callout / 重点建议 → 用 .callout 块，zh 在上 en 在下
+     5. 章节标题格式：<h2>English Title · 中文标题</h2>
+     6. 翻译原则：技术准确优先于文雅；代码、API 名、产品名一律不译
+     ============================================================ -->
+
+<div class="pair">
+  <p class="zh">{{中文翻译段落}}</p>
+  <p class="en">{{English original paragraph}}</p>
+</div>
+
+<!-- ... 依此类推，覆盖全文，不得省略章节 ... -->
+
+<h2>{{English Section}} · {{中文章节}}</h2>
+
+<div class="pair">
+  <p class="zh">{{中文翻译段落}}</p>
+  <p class="en">{{English original paragraph}}</p>
+</div>
+
+<hr>
+
+<p style="font-size:.82rem; color:var(--ink-faint);">
+✍️ 作者：{{作者}} · 本文档为学习用途的中英文对照整理，版权归 {{版权方}} 所有。<br>
+💡 读完有不懂的地方，直接问我。
+</p>
+
+<div class="lesson-nav">
+  <a href="../lessons/{{相关课程}}.html">← 回到相关课程</a>
+  <span>参考文档 · reference/{{文件名}}.html</span>
+</div>
+
+</body>
+</html>
