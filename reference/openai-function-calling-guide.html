@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Function Calling · 函数调用指南（中英文对照）</title>
+<link rel="stylesheet" href="../assets/lesson.css">
+<style>
+  /* ===== 双语对照文档专用样式（所有 reference/*.html 双语版统一使用） ===== */
+  .en { color: #555; font-size: .92rem; margin-top: .15em; }
+  .zh { margin-bottom: .35em; }
+  .pair { margin-bottom: 1.3em; }
+  .term { font-weight: 600; }
+  .bilingual h2 { margin-top: 2.4em; }
+  .bilingual h3 { margin-top: 1.9em; }
+  .src-note {
+    font-size: .82rem; color: var(--ink-faint);
+    border-bottom: 1px solid var(--rule); padding-bottom: 1em; margin-bottom: 2em;
+  }
+  ul.tight li { margin-bottom: .5em; }
+  figure img { max-width: 100%; border: 1px solid var(--rule); border-radius: 8px; }
+</style>
+</head>
+<body class="bilingual">
+
+<h1>Function Calling<br>函数调用指南</h1>
+<p class="subtitle">OpenAI 官方文档 · 在线文档持续更新 · 中英文对照参考</p>
+
+<p class="src-note">
+原文：<a href="https://platform.openai.com/docs/guides/function-calling">https://platform.openai.com/docs/guides/function-calling</a><br>
+作者：OpenAI · 中文为辅助阅读翻译，关键术语保留英文原词。本文档配套课程：<a href="../lessons/0002-how-tool-calling-works.html">第 0002 课 · Tool Calling</a>
+</p>
+
+<div class="callout">
+<span class="label">阅读路线建议（按第 0002 课的相关度）</span>
+必读：<strong>How it works → The tool calling flow → Function tool example → Defining functions → Best practices → Handling function calls</strong>（这些和第 0002 课的机制一一对应）。<br>
+选读：Tool choice / Strict mode（落地时会用到）；Streaming / Custom tools / CFG（你的场景暂时用不到，知道存在即可）。
+</div>
+
+<div class="pair">
+  <p class="zh"><span class="term">Function calling（函数调用）</span>——也叫 <span class="term">tool calling（工具调用）</span>——是 OpenAI 模型与外部系统对接、访问训练数据之外的数据的一种强大而灵活的方式。本指南展示如何把模型连接到你应用提供的数据和动作上，包括：用 JSON schema 定义的 function tools，以及处理自由文本输入输出的 custom tools。</p>
+  <p class="en">Function calling (also known as tool calling) provides a powerful and flexible way for OpenAI models to interface with external systems and access data outside their training data. This guide shows how you can connect a model to data and actions provided by your application. We'll show how to use function tools (defined by a JSON schema) and custom tools which work with free form text inputs and outputs.</p>
+</div>
+
+<div class="pair">
+  <p class="zh">如果你的应用有很多函数或很大的 schema，可以把 function calling 和 tool search 搭配使用：推迟加载不常用的工具，只在模型需要时才加载。只有 gpt-5.4 及以后的模型支持 <code>tool_search</code>。</p>
+  <p class="en">If your application has many functions or large schemas, you can pair function calling with tool search to defer rarely used tools and load them only when the model needs them. Only gpt-5.4 and later models support tool_search.</p>
+</div>
+
+<h2>How it works · 工作原理</h2>
+
+<div class="pair">
+  <p class="zh">先统一几个关键术语，之后用实例演示。</p>
+  <p class="en">Let's begin by understanding a few key terms about tool calling. After we have a shared vocabulary for tool calling, we'll show you how it's done with some practical examples.</p>
+</div>
+
+<h3>Tools · 工具：我们赋予模型的能力</h3>
+
+<div class="pair">
+  <p class="zh">一个 <strong>function</strong> 或 <strong>tool</strong>，抽象地说就是我们告诉模型"你可以用"的一段功能。模型在生成回答时，可能会判断：为了完成 prompt 的要求，它需要某个工具提供的数据或功能。</p>
+  <p class="en">A function or tool refers in the abstract to a piece of functionality that we tell the model it has access to. As a model generates a response to a prompt, it may decide that it needs data or functionality provided by a tool to follow the prompt's instructions.</p>
+</div>
+
+<div class="pair">
+  <p class="zh">你可以给模型提供这样的工具：</p>
+  <p class="en">You could give the model access to tools that:</p>
+</div>
+
+<ul class="tight">
+  <li class="pair"><span class="zh">查询某地的今日天气</span><br><span class="en">Get today's weather for a location</span></li>
+  <li class="pair"><span class="zh">查询指定用户 ID 的账户详情</span><br><span class="en">Access account details for a given user ID</span></li>
+  <li class="pair"><span class="zh">为丢失的订单发起退款</span><br><span class="en">Issue refunds for a lost order</span></li>
+</ul>
+
+<div class="pair">
+  <p class="zh">——任何你希望模型在回答时能"知道"或"做到"的事。发起 API 请求时，我们可以随 prompt 附上一份可供模型考虑使用的工具列表。比如想让模型回答世界各地的天气，就给它一个接收 <code>location</code> 参数的 <code>get_weather</code> 工具。</p>
+  <p class="en">Or anything else you'd like the model to be able to know or do as it responds to a prompt. When we make an API request to the model with a prompt, we can include a list of tools the model could consider using. For example, if we wanted the model to be able to answer questions about the current weather somewhere in the world, we might give it access to a get_weather tool that takes location as an argument.</p>
+</div>
+
+<h3>Tool calls · 工具调用：模型发来的使用请求</h3>
+
+<div class="pair">
+  <p class="zh"><strong>function call / tool call</strong> 是模型的一种特殊响应：模型检查 prompt 后判断，为了遵循指令，它需要调用我们提供的某个工具。比如收到 "what is the weather in Paris?" 时，模型可能返回一个对 <code>get_weather</code> 工具的调用，<code>location</code> 参数值为 <code>Paris</code>。</p>
+  <p class="en">A function call or tool call refers to a special kind of response we can get from the model if it examines a prompt, and then determines that in order to follow the instructions in the prompt, it needs to call one of the tools we made available to it. If the model receives a prompt like "what is the weather in Paris?" in an API request, it could respond to that prompt with a tool call for the get_weather tool, with Paris as the location argument.</p>
+</div>
+
+<h3>Tool call outputs · 工具调用输出：我们生成给模型的结果</h3>
+
+<div class="pair">
+  <p class="zh"><strong>function call output / tool call output</strong> 是工具根据模型的调用输入执行后产生的响应。它可以是结构化 JSON 或纯文本，并且必须带对某次具体调用的引用（后面例子里的 <code>call_id</code>）。</p>
+  <p class="en">A function call output or tool call output refers to the response a tool generates using the input from a model's tool call. The tool call output can either be structured JSON or plain text, and it should contain a reference to a specific model tool call (referenced by call_id in the examples to come).</p>
+</div>
+
+<div class="pair">
+  <p class="zh">补完天气的例子：</p>
+  <p class="en">To complete our weather example:</p>
+</div>
+
+<ul class="tight">
+  <li class="pair"><span class="zh">模型有一个接收 <code>location</code> 参数的 <code>get_weather</code> <strong>工具</strong>；</span><br><span class="en">The model has access to a get_weather tool that takes location as an argument.</span></li>
+  <li class="pair"><span class="zh">面对 "what's the weather in Paris?"，模型返回一个 <strong>tool call</strong>，<code>location</code> 参数值为 <code>Paris</code>；</span><br><span class="en">In response to a prompt like "what's the weather in Paris?" the model returns a tool call that contains a location argument with a value of Paris.</span></li>
+  <li class="pair"><span class="zh"><strong>tool call output</strong> 可能返回一个 JSON 对象（如 <code>{"temperature": "25", "unit": "C"}</code>），也可以是图片或文件内容。</span><br><span class="en">The tool call output might return a JSON object (e.g., {"temperature": "25", "unit": "C"}, indicating a current temperature of 25 degrees), Image contents, or File contents.</span></li>
+</ul>
+
+<div class="pair">
+  <p class="zh">然后我们把这些——工具定义、原始 prompt、模型的 tool call、tool call 的输出——<strong>全部发回给模型</strong>，最终得到文本回答：</p>
+  <p class="en">We then send all of the tool definition, the original prompt, the model's tool call, and the tool call output back to the model to finally receive a text response like:</p>
+</div>
+
+<pre><code>The weather in Paris today is 25C.</code></pre>
+
+<h3>Functions versus tools · function 和 tool 的区别</h3>
+
+<ul class="tight">
+  <li class="pair"><span class="zh"><strong>function</strong> 是一种特定的 tool，由 JSON schema 定义。它让模型把数据传递给你的应用，由你的代码去访问数据或执行模型建议的动作。</span><br><span class="en">A function is a specific kind of tool, defined by a JSON schema. A function definition allows the model to pass data to your application, where your code can access data or take actions suggested by the model.</span></li>
+  <li class="pair"><span class="zh">除了 function tools，还有处理自由文本输入输出的 <strong>custom tools</strong>（本指南后半部分介绍）。</span><br><span class="en">In addition to function tools, there are custom tools (described in this guide) that work with free text inputs and outputs.</span></li>
+  <li class="pair"><span class="zh">还有 OpenAI 平台自带的 <strong>built-in tools</strong>：让模型搜索网页、执行代码、访问 MCP server 的功能等。</span><br><span class="en">There are also built-in tools that are part of the OpenAI platform. These tools enable the model to search the web, execute code, access the functionality of an MCP server, and more.</span></li>
+</ul>
+
+<h3>The tool calling flow · 工具调用流程</h3>
+
+<div class="pair">
+  <p class="zh">Tool calling 是你的应用和模型之间通过 OpenAI API 进行的一段多步对话。整个流程有五个高层步骤：</p>
+  <p class="en">Tool calling is a multi-step conversation between your application and a model via the OpenAI API. The tool calling flow has five high level steps:</p>
+</div>
+
+<ol>
+  <li class="pair"><span class="zh">带着可调用的工具向模型发起请求</span><br><span class="en">Make a request to the model with tools it could call</span></li>
+  <li class="pair"><span class="zh">收到模型返回的 tool call</span><br><span class="en">Receive a tool call from the model</span></li>
+  <li class="pair"><span class="zh">在应用侧用 tool call 的输入执行代码</span><br><span class="en">Execute code on the application side with input from the tool call</span></li>
+  <li class="pair"><span class="zh">带着工具输出向模型发起第二次请求</span><br><span class="en">Make a second request to the model with the tool output</span></li>
+  <li class="pair"><span class="zh">收到模型的最终回答（或更多 tool calls）</span><br><span class="en">Receive a final response from the model (or more tool calls)</span></li>
+</ol>
+
+<figure>
+  <img src="images/tool-calling-flow.png" alt="Tool calling flow: 1 Tool Definitions + Messages → 2 Tool Calls → 3 Execute Function Code → 4 Results → 5 Final Response">
+  <figcaption>官方流程图：Developer（你的代码）与 Model 之间的五次往返。注意第 3 步完全在 Developer 侧——模型从不执行工具。</figcaption>
+</figure>
+
+<div class="pair">
+  <p class="zh">在 Responses API 下，你的应用可以按任务需要把这个循环持续任意多轮。如果你想要一个封装好这个循环编排的框架，可以看 Responses API 和 Agents SDK 的对比。</p>
+  <p class="en">With Responses, your application can continue this flow for as many tool calls as the task requires. If you want a framework that packages recurring orchestration around that loop, see how the Responses API compares with the Agents SDK.</p>
+</div>
+
+<h2>Function tool example · Function tool 端到端示例</h2>
+
+<div class="pair">
+  <p class="zh">下面是一个完整的 tool calling 流程：<code>get_horoscope</code> 函数按星座给出每日运势。代码五个关键步骤的注释对应上面流程图的 1→5。</p>
+  <p class="en">Let's look at an end-to-end tool calling flow for a get_horoscope function that gets a daily horoscope for an astrological sign.</p>
+</div>
+
+<pre><code>from openai import OpenAI
+import json
+
+client = OpenAI()
+
+# 1. Define a list of callable tools for the model
+tools = [
+    {
+        "type": "function",
+        "name": "get_horoscope",
+        "description": "Get today's horoscope for an astrological sign.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "sign": {
+                    "type": "string",
+                    "description": "An astrological sign like Taurus or Aquarius",
+                },
+            },
+            "required": ["sign"],
+        },
+    },
+]
+
+def get_horoscope(sign):
+    return f"{sign}: Next Tuesday you will befriend a baby otter."
+
+# Create a running input list we will add to over time
+input_list = [{"role": "user", "content": "What is my horoscope? I am an Aquarius."}]
+
+# 2. Prompt the model with tools defined
+response = client.responses.create(
+    model="gpt-5.6",
+    tools=tools,
+    input=input_list,
+)
+
+# Save function call outputs for subsequent requests
+input_list += response.output
+
+for item in response.output:
+    if item.type == "function_call":
+        if item.name == "get_horoscope":
+            # 3. Execute the function logic for get_horoscope
+            sign = json.loads(item.arguments)["sign"]
+            horoscope = get_horoscope(sign)
+
+            # 4. Provide function call results to the model
+            input_list.append(
+                {
+                    "type": "function_call_output",
+                    "call_id": item.call_id,
+                    "output": horoscope,
+                }
+            )
+
+print("Final input:")
+print(input_list)
+
+response = client.responses.create(
+    model="gpt-5.6",
+    instructions="Respond only with a horoscope generated by a tool.",
+    tools=tools,
+    input=input_list,
+)
+
+# 5. The model should be able to give a response!
+print("Final output:")
+print(response.model_dump_json(indent=2))
+print("\n" + response.output_text)</code></pre>
+
+<div class="pair">
+  <p class="zh">注意：对 GPT-5 或 o4-mini 这类 reasoning models，响应中随 tool calls 一起返回的任何 reasoning items，在回传 tool call 输出时也必须一并传回。</p>
+  <p class="en">Note that for reasoning models like GPT-5 or o4-mini, any reasoning items returned in model responses with tool calls must also be passed back with tool call outputs.</p>
+</div>
+
+<h2>Defining functions · 定义函数</h2>
+
+<div class="pair">
+  <p class="zh">函数通常在每次 API 请求的 <code>tools</code> 参数里声明。用了 tool search 的应用也可以在交互过程中稍后加载 deferred 函数。无论哪种方式，每个可调用函数都用同一种 schema 结构，包含以下字段：</p>
+  <p class="en">Functions are usually declared in the tools parameter of each API request. With tool search, your application can also load deferred functions later in the interaction. Either way, each callable function uses the same schema shape. A function definition has the following properties:</p>
+</div>
+
+<table>
+  <tr><th>字段</th><th>说明 · Description</th></tr>
+  <tr><td><code>type</code></td><td>永远是 <code>function</code> · This should always be function</td></tr>
+  <tr><td><code>name</code></td><td>函数名（如 <code>get_weather</code>） · The function's name</td></tr>
+  <tr><td><code>description</code></td><td>何时、如何使用这个函数的细节 · Details on when and how to use the function</td></tr>
+  <tr><td><code>parameters</code></td><td>定义输入参数的 JSON schema · JSON schema defining the function's input arguments</td></tr>
+  <tr><td><code>strict</code></td><td>是否强制 strict mode · Whether to enforce strict mode for the function call</td></tr>
+</table>
+
+<div class="pair">
+  <p class="zh">一个 <code>get_weather</code> 的完整定义示例：</p>
+  <p class="en">Here is an example function definition for a get_weather function:</p>
+</div>
+
+<pre><code>{
+  "type": "function",
+  "name": "get_weather",
+  "description": "Retrieves current weather for the given location.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "location": {
+        "type": "string",
+        "description": "City and country e.g. Bogotá, Colombia"
+      },
+      "units": {
+        "type": "string",
+        "enum": ["celsius", "fahrenheit"],
+        "description": "Units the temperature will be returned in."
+      }
+    },
+    "required": ["location", "units"],
+    "additionalProperties": false
+  },
+  "strict": true
+}</code></pre>
+
+<div class="pair">
+  <p class="zh">因为 <code>parameters</code> 用 JSON schema 定义，你可以用上它的丰富特性：属性类型、enum、description、嵌套对象、递归对象等。</p>
+  <p class="en">Because the parameters are defined by a JSON schema, you can leverage many of its rich features like property types, enums, descriptions, nested objects, and, recursive objects.</p>
+</div>
+
+<h2>Defining namespaces · 定义命名空间</h2>
+
+<div class="pair">
+  <p class="zh">用 namespaces 按域把相关工具分组，比如 <code>crm</code>、<code>billing</code>、<code>shipping</code>。当模型要在服务于不同系统、不同用途的工具之间做选择时（比如一个搜 CRM、一个搜工单系统），namespace 特别有用。</p>
+  <p class="en">Use namespaces to group related tools by domain, such as crm, billing, or shipping. Namespaces help organize similar tools and are especially useful when the model must choose between tools that serve different systems or purposes, such as one search tool for your CRM and another for your support ticketing system.</p>
+</div>
+
+<pre><code>{
+  "type": "namespace",
+  "name": "crm",
+  "description": "CRM tools for customer lookup and order management.",
+  "tools": [
+    {
+      "type": "function",
+      "name": "get_customer_profile",
+      "description": "Fetch a customer profile by customer ID.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "customer_id": { "type": "string" }
+        },
+        "required": ["customer_id"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "type": "function",
+      "name": "list_open_orders",
+      "description": "List open orders for a customer ID.",
+      "defer_loading": true,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "customer_id": { "type": "string" }
+        },
+        "required": ["customer_id"],
+        "additionalProperties": false
+      }
+    }
+  ]
+}</code></pre>
+
+<h2>Tool search · 工具搜索</h2>
+
+<div class="pair">
+  <p class="zh">如果需要让模型访问一个庞大的工具生态，可以用 <code>tool_search</code> 推迟加载部分或全部工具。模型先搜索相关工具、把它们加进上下文，再使用。只有 gpt-5.4 及以后的模型支持。</p>
+  <p class="en">If you need to give the model access to a large ecosystem of tools, you can defer loading some or all of those tools with tool_search. The tool_search tool lets the model search for relevant tools, add them to the model context, and then use them. Only gpt-5.4 and later models support it.</p>
+</div>
+
+<h3>Best practices for defining functions · 定义函数的最佳实践</h3>
+
+<div class="pair">
+  <p class="zh"><strong>1. 写清晰的函数名、参数描述和指令。</strong></p>
+  <p class="en"><strong>1. Write clear and detailed function names, parameter descriptions, and instructions.</strong></p>
+</div>
+<ul class="tight">
+  <li class="pair"><span class="zh"><strong>明确描述函数和每个参数的用途</strong>（及格式），以及输出代表什么。</span><br><span class="en">Explicitly describe the purpose of the function and each parameter (and its format), and what the output represents.</span></li>
+  <li class="pair"><span class="zh"><strong>在 system prompt 里说明何时该用、何时不该用每个函数。</strong>一般来说，要精确地告诉模型该做什么。</span><br><span class="en">Use the system prompt to describe when (and when not) to use each function. Generally, tell the model exactly what to do.</span></li>
+  <li class="pair"><span class="zh"><strong>包含示例和边界情况</strong>，尤其用于纠正反复出现的失败。（注意：对 reasoning models，加示例可能损害性能。）</span><br><span class="en">Include examples and edge cases, especially to rectify any recurring failures. (Note: Adding examples may hurt performance for reasoning models.)</span></li>
+  <li class="pair"><span class="zh"><strong>对 deferred tools，把详细指引放在函数描述里，namespace 描述保持简洁。</strong>namespace 帮助模型选择加载什么；函数描述帮助它正确使用加载后的工具。</span><br><span class="en">For deferred tools, put detailed guidance in the function description and keep the namespace description concise. The namespace helps the model choose what to load; the function description helps it use the loaded tool correctly.</span></li>
+</ul>
+
+<div class="pair">
+  <p class="zh"><strong>2. 应用软件工程最佳实践。</strong></p>
+  <p class="en"><strong>2. Apply software engineering best practices.</strong></p>
+</div>
+<ul class="tight">
+  <li class="pair"><span class="zh"><strong>让函数显而易见、符合直觉</strong>（最小惊讶原则）。</span><br><span class="en">Make the functions obvious and intuitive. (principle of least surprise)</span></li>
+  <li class="pair"><span class="zh"><strong>用 enum 和对象结构让非法状态无法表示</strong>（反例：<code>toggle_light(on: bool, off: bool)</code> 允许非法调用）。</span><br><span class="en">Use enums and object structure to make invalid states unrepresentable. (e.g. toggle_light(on: bool, off: bool) allows for invalid calls)</span></li>
+  <li class="pair"><span class="zh"><strong>通过"实习生测试"：</strong>一个实习生只凭你给模型的这些信息，能正确使用这个函数吗？（不能的话，他会问你什么？把答案补进 prompt。）</span><br><span class="en">Pass the intern test. Can an intern/human correctly use the function given nothing but what you gave the model? (If not, what questions do they ask you? Add the answers to the prompt.)</span></li>
+</ul>
+
+<div class="pair">
+  <p class="zh"><strong>3. 给模型减负，能用代码解决的就用代码。</strong></p>
+  <p class="en"><strong>3. Offload the burden from the model and use code where possible.</strong></p>
+</div>
+<ul class="tight">
+  <li class="pair"><span class="zh"><strong>别让模型填你本来就知道的参数。</strong>比如你已经从上一步拿到了 <code>order_id</code>，就不要设 <code>order_id</code> 参数——直接做成无参的 <code>submit_refund()</code>，在代码里把 order_id 传进去。</span><br><span class="en">Don't make the model fill arguments you already know. For example, if you already have an order_id based on a previous menu, don't have an order_id param – instead, have no params submit_refund() and pass the order_id with code.</span></li>
+  <li class="pair"><span class="zh"><strong>合并总是顺序调用的函数。</strong>比如每次 <code>query_location()</code> 后总要调 <code>mark_location()</code>，就把标记逻辑直接挪进 query 函数里。</span><br><span class="en">Combine functions that are always called in sequence. For example, if you always call mark_location() after query_location(), just move the marking logic into the query function call.</span></li>
+</ul>
+
+<div class="pair">
+  <p class="zh"><strong>4. 初始可用函数数量越少，准确率越高。</strong></p>
+  <p class="en"><strong>4. Keep the number of initially available functions small for higher accuracy.</strong></p>
+</div>
+<ul class="tight">
+  <li class="pair"><span class="zh">用不同数量的函数<strong>评估你的表现</strong>。</span><br><span class="en">Evaluate your performance with different numbers of functions.</span></li>
+  <li class="pair"><span class="zh"><strong>一轮开始时可用函数尽量少于 20 个</strong>——这只是个软性建议。</span><br><span class="en">Aim for fewer than 20 functions available at the start of a turn at any one time, though this is just a soft suggestion.</span></li>
+  <li class="pair"><span class="zh"><strong>用 tool search 推迟加载</strong>庞大或不常用的工具面，而不是一开始全暴露。</span><br><span class="en">Use tool search to defer large or infrequently used parts of your tool surface instead of exposing everything up front.</span></li>
+</ul>
+
+<div class="pair">
+  <p class="zh"><strong>5. 利用 OpenAI 的资源。</strong>在 Playground 里生成和迭代 function schema；函数很多或任务很难时，可以考虑微调来提升 function calling 准确率。</p>
+  <p class="en"><strong>5. Leverage OpenAI resources.</strong> Generate and iterate on function schemas in the Playground. Consider fine-tuning to increase function calling accuracy for large numbers of functions or difficult tasks.</p>
+</div>
+
+<h3>Token Usage · Token 消耗</h3>
+
+<div class="pair">
+  <p class="zh">底层实现上，函数定义会被注入 system message（用模型训练过的语法）。这意味着<strong>可调用的函数定义占用上下文长度，并按输入 token 计费</strong>。如果遇到 token 上限，建议：减少前置加载的函数数量、尽量缩短描述、或用 tool search 按需加载。</p>
+  <p class="en">Under the hood, functions are injected into the system message in a syntax the model has been trained on. This means callable function definitions count against the model's context limit and are billed as input tokens. If you run into token limits, we suggest limiting the number of functions loaded up front, shortening descriptions where possible, or using tool search so deferred tools are loaded only when needed.</p>
+</div>
+
+<div class="pair">
+  <p class="zh">如果 tools 定义里函数很多，也可以用微调来减少 token 消耗。</p>
+  <p class="en">It is also possible to use fine-tuning to reduce the number of tokens used if you have many functions defined in your tools specification.</p>
+</div>
+
+<h2>Handling function calls · 处理函数调用</h2>
+
+<div class="pair">
+  <p class="zh">模型调用函数时，<strong>必须由你执行它并返回结果</strong>。模型响应里可能包含零个、一个或多个调用，最佳实践是<strong>一律按"有多个"来处理</strong>。</p>
+  <p class="en">When the model calls a function, you must execute it and return the result. Since model responses can include zero, one, or multiple calls, it is best practice to assume there are several.</p>
+</div>
+
+<div class="pair">
+  <p class="zh">响应的 <code>output</code> 数组里，<code>type</code> 为 <code>function_call</code> 的每一项带有 <code>call_id</code>（之后提交结果时用）、<code>name</code> 和 JSON 编码的 <code>arguments</code>：</p>
+  <p class="en">The response output array contains an entry with the type having a value of function_call. Each entry with a call_id (used later to submit the function result), name, and JSON-encoded arguments.</p>
+</div>
+
+<pre><code>[
+    {
+        "id": "fc_12345xyz",
+        "call_id": "call_12345xyz",
+        "type": "function_call",
+        "name": "get_weather",
+        "arguments": "{\"location\":\"Paris, France\"}"
+    },
+    {
+        "id": "fc_67890abc",
+        "call_id": "call_67890abc",
+        "type": "function_call",
+        "name": "get_weather",
+        "arguments": "{\"location\":\"Bogotá, Colombia\"}"
+    },
+    {
+        "id": "fc_99999def",
+        "call_id": "call_99999def",
+        "type": "function_call",
+        "name": "send_email",
+        "arguments": "{\"to\":\"bob@email.com\",\"body\":\"Hi bob\"}"
+    }
+]</code></pre>
+
+<div class="pair">
+  <p class="zh">（使用 tool search 时，<code>function_call</code> 之前还可能出现 <code>tool_search_call</code> 和 <code>tool_search_output</code> 项；函数加载后按同样方式处理。）</p>
+  <p class="en">If you are using tool search, you may also see tool_search_call and tool_search_output items before a function_call. Once the function is loaded, handle the function call in the same way shown here.</p>
+</div>
+
+<pre><code>input_messages += response.output
+
+for tool_call in response.output:
+    if tool_call.type != "function_call":
+        continue
+
+    name = tool_call.name
+    args = json.loads(tool_call.arguments)
+
+    result = call_function(name, args)
+    input_messages.append(
+        {
+            "type": "function_call_output",
+            "call_id": tool_call.call_id,
+            "output": json.dumps(result),
+        }
+    )</code></pre>
+
+<div class="pair">
+  <p class="zh">上面用一个假想的 <code>call_function</code> 做路由分发。一个可能的实现：</p>
+  <p class="en">In the example above, we have a hypothetical call_function to route each call. Here's a possible implementation:</p>
+</div>
+
+<pre><code>def call_function(name, args):
+    if name == "get_weather":
+        return get_weather(**args)
+    if name == "send_email":
+        return send_email(**args)
+    raise ValueError(f"Unknown function: {name}")</code></pre>
+
+<h3>Formatting results · 结果格式</h3>
+
+<div class="pair">
+  <p class="zh">你在 <code>function_call_output</code> 消息里传回的结果通常是一个字符串，格式由你定（JSON、错误码、纯文本都行），模型会自行解读。返回图片或文件的函数可以传图片/文件对象数组。没有返回值的函数（如 <code>send_email</code>），返回一个表明成败的字符串即可（如 <code>"success"</code>）。</p>
+  <p class="en">The result you pass in the function_call_output message should typically be a string, where the format is up to you (JSON, error codes, plain text, etc.). The model will interpret that string as needed. For functions that return images or files, you can pass an array of image or file objects instead of a string. If your function has no return value (e.g. send_email), simply return a string that indicates success or failure. (e.g. "success")</p>
+</div>
+
+<h3>Incorporating results into response · 把结果并入最终回答</h3>
+
+<div class="pair">
+  <p class="zh">把结果追加进 <code>input</code> 之后，发回给模型拿最终回答：</p>
+  <p class="en">After appending the results to your input, you can send them back to the model to get a final response.</p>
+</div>
+
+<pre><code>response = client.responses.create(
+    model="gpt-5.6",
+    input=input_messages,
+    tools=responses_tools,
+)
+
+print(response.output_text)</code></pre>
+
+<pre><code>"It's about 15°C in Paris, 18°C in Bogotá, and I've sent that email to Bob."</code></pre>
+
+<h2>Additional configurations · 更多配置</h2>
+
+<h3>Tool choice · 工具选择控制</h3>
+
+<div class="pair">
+  <p class="zh">默认由模型自己决定何时用、用几个工具。可以用 <code>tool_choice</code> 参数强制特定行为：</p>
+  <p class="en">By default the model will determine when and how many tools to use. You can force specific behavior with the tool_choice parameter.</p>
+</div>
+
+<ol>
+  <li class="pair"><span class="zh"><strong>Auto（默认）：</strong>调用零个、一个或多个函数。<code>tool_choice: "auto"</code></span><br><span class="en">Auto: (Default) Call zero, one, or multiple functions.</span></li>
+  <li class="pair"><span class="zh"><strong>Required：</strong>必须调用一个或多个函数。<code>tool_choice: "required"</code></span><br><span class="en">Required: Call one or more functions.</span></li>
+  <li class="pair"><span class="zh"><strong>Forced Function：</strong>强制调用指定的某一个函数。<code>tool_choice: {"type": "function", "name": "get_weather"}</code></span><br><span class="en">Forced Function: Call exactly one specific function.</span></li>
+  <li class="pair"><span class="zh"><strong>Allowed tools：</strong>把模型可调的工具限制在可用工具的一个子集内。</span><br><span class="en">Allowed tools: Restrict the tool calls the model can make to a subset of the tools available to the model.</span></li>
+</ol>
+
+<div class="pair">
+  <p class="zh"><strong>什么时候用 allowed_tools：</strong>想在不同请求间只开放工具子集、又不修改实际传入的 tools 列表时——这样能最大化 prompt caching 的节省效果。也可以设 <code>tool_choice: "none"</code> 来模拟"不传函数"的行为。使用 tool search 时，<code>tool_choice</code> 仍作用于当前轮次中可调用的工具。</p>
+  <p class="en">When to use allowed_tools: You might want to configure an allowed_tools list in case you want to make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching. You can also set tool_choice to "none" to imitate the behavior of passing no functions. When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.</p>
+</div>
+
+<h3>Parallel function calling · 并行函数调用</h3>
+
+<div class="pair">
+  <p class="zh">模型可能在一轮里选择调用多个函数。把 <code>parallel_tool_calls</code> 设为 <code>false</code> 可以禁止，保证每轮至多一个工具调用。（注意：微调模型一轮多调用时 strict mode 会失效；<code>gpt-4.1-nano-2025-04-14</code> 快照开启并行时可能对同一工具产生重复调用，建议对该快照禁用。）</p>
+  <p class="en">The model may choose to call multiple functions in a single turn. You can prevent this by setting parallel_tool_calls to false, which ensures exactly zero or one tool is called. Note: for fine tuned models calling multiple functions in one turn, strict mode will be disabled for those calls. The gpt-4.1-nano-2025-04-14 snapshot can sometimes include multiple tool calls for the same tool if parallel tool calls are enabled; it is recommended to disable this feature when using this nano snapshot.</p>
+</div>
+
+<h3>Strict mode · 严格模式</h3>
+
+<div class="pair">
+  <p class="zh">把 <code>strict</code> 设为 <code>true</code>，函数调用就会<strong>可靠地遵守函数 schema</strong>（而不是尽力而为）。官方建议始终开启。底层借助 structured outputs 实现，因此有两个硬性要求：</p>
+  <p class="en">Setting strict to true will ensure function calls reliably adhere to the function schema, instead of being best effort. We recommend always enabling strict mode. Under the hood, strict mode works by leveraging our structured outputs feature and therefore introduces a couple requirements:</p>
+</div>
+
+<ol>
+  <li class="pair"><span class="zh"><code>parameters</code> 里每个对象的 <code>additionalProperties</code> 必须为 <code>false</code>；</span><br><span class="en">additionalProperties must be set to false for each object in the parameters.</span></li>
+  <li class="pair"><span class="zh"><code>properties</code> 里所有字段都必须列入 <code>required</code>（可选字段用 <code>"type": ["string", "null"]</code> 的方式表达）。</span><br><span class="en">All fields in properties must be marked as required. You can denote optional fields by adding null as a type option.</span></li>
+</ol>
+
+<pre><code>{
+    "type": "function",
+    "name": "get_weather",
+    "description": "Retrieves current weather for the given location.",
+    "strict": true,
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "location": {
+                "type": "string",
+                "description": "City and country e.g. Bogotá, Colombia"
+            },
+            "units": {
+                "type": ["string", "null"],
+                "enum": ["celsius", "fahrenheit"],
+                "description": "Units the temperature will be returned in."
+            }
+        },
+        "required": ["location", "units"],
+        "additionalProperties": false
+    }
+}</code></pre>
+
+<div class="pair">
+  <p class="zh">不满足要求的 schema 带 <code>strict: true</code> 会被拒绝并返回缺失约束的详情。不传 <code>strict</code> 时：Responses API 会尽量把 schema 规范化进 strict mode，做不到则回退为非严格的尽力调用（响应里显示 <code>strict: false</code>）；Chat Completions 默认非严格。限制：部分 JSON schema 特性不支持；微调模型的 schema 首次请求需额外处理（之后缓存），且不适用 zero data retention。</p>
+  <p class="en">If you send strict: true and your schema does not meet the requirements above, the request will be rejected with details about the missing constraints. If you omit strict, Responses requests will attempt to normalize your schema into strict mode when possible, and will fall back to non-strict, best-effort function calling if the schema cannot be made compatible. Chat Completions requests remain non-strict by default. Limitations: some JSON schema features are not supported; for fine tuned models, schemas undergo additional processing on the first request (and are then cached), and are not eligible for zero data retention.</p>
+</div>
+
+<h2>Streaming · 流式输出</h2>
+
+<div class="pair">
+  <p class="zh">流式可以用来展示进度：模型填充参数时实时显示"正在调用哪个函数"、甚至实时显示参数内容。设 <code>stream</code> 为 <code>true</code> 后，收到的不是普通文本 delta，而是一系列事件：<code>response.output_item.added</code>（一个函数调用开始）→ 一串 <code>response.function_call_arguments.delta</code>（arguments 的逐块填充）→ <code>response.function_call_arguments.done</code>（完整 arguments）。你要做的是把这些 delta 聚合成完整的 <code>arguments</code> JSON：</p>
+  <p class="en">Streaming function calls is very similar to streaming regular responses: you set stream to true and get different event objects. Instead of aggregating chunks into a single content string, you're aggregating chunks into an encoded arguments JSON object.</p>
+</div>
+
+<pre><code>final_tool_calls = {}
+
+for event in stream:
+    if event.type == "response.output_item.added":
+        final_tool_calls[event.output_index] = event.item
+    elif event.type == "response.function_call_arguments.delta":
+        index = event.output_index
+
+        if final_tool_calls[index]:
+            final_tool_calls[index].arguments += event.delta</code></pre>
+
+<div class="pair">
+  <p class="zh">聚合完成的 tool call 形如：</p>
+  <p class="en">The aggregated final tool call looks like:</p>
+</div>
+
+<pre><code>{
+    "type": "function_call",
+    "id": "fc_1234xyz",
+    "call_id": "call_2345abc",
+    "name": "get_weather",
+    "arguments": "{\"location\":\"Paris, France\"}"
+}</code></pre>
+
+<h2>Custom tools · 自定义工具（自由文本）</h2>
+
+<div class="pair">
+  <p class="zh">Custom tools 的用法和 JSON schema 驱动的 function tools 很像，区别在于：<strong>模型可以传任意字符串</strong>给你的工具作为输入，而不是按 schema 填参数。适合"把响应包进 JSON 纯属多余"的场景，或配合自定义语法（context-free grammar，见下）约束输出。</p>
+  <p class="en">Custom tools work in much the same way as JSON schema-driven function tools. But rather than providing the model explicit instructions on what input your tool requires, the model can pass an arbitrary string back to your tool as input. This is useful to avoid unnecessarily wrapping a response in JSON, or to apply a custom grammar to the response.</p>
+</div>
+
+<pre><code>response = client.responses.create(
+    model="gpt-5.6",
+    input="Use the code_exec tool to print hello world to the console.",
+    tools=[
+        {
+            "type": "custom",
+            "name": "code_exec",
+            "description": "Executes arbitrary Python code.",
+        }
+    ],
+)</code></pre>
+
+<div class="pair">
+  <p class="zh">这次 <code>output</code> 里的工具调用是 <code>custom_tool_call</code> 类型，输入直接是纯文本：</p>
+  <p class="en">Just as before, the output array will contain a tool call generated by the model. Except this time, the tool call input is given as plain text.</p>
+</div>
+
+<pre><code>{
+  "id": "ctc_6890e975e86c819c9338825b3e1994810694874912ae0ea6",
+  "type": "custom_tool_call",
+  "status": "completed",
+  "call_id": "call_aGiFQkRWSWAIsMQ19fKqxUgb",
+  "input": "print(\"hello world\")",
+  "name": "code_exec"
+}</code></pre>
+
+<h3>Context-free grammars · 上下文无关文法（CFG）</h3>
+
+<div class="pair">
+  <p class="zh">CFG 是一组定义"如何产生合法格式文本"的规则。给 custom tool 配一个 CFG，就能约束模型传给工具的文本。目前支持两种语法：<code>lark</code> 和 <code>regex</code>。</p>
+  <p class="en">A context-free grammar (CFG) is a set of rules that define how to produce valid text in a given format. For custom tools, you can provide a CFG that will constrain the model's text input for a custom tool. Currently, we support two CFG syntaxes when defining grammars: lark and regex.</p>
+</div>
+
+<pre><code>grammar = """
+start: expr
+expr: term (SP ADD SP term)* -> add
+| term
+term: factor (SP MUL SP factor)* -> mul
+| factor
+factor: INT
+SP: " "
+ADD: "+"
+MUL: "*"
+%import common.INT
+"""
+
+response = client.responses.create(
+    model="gpt-5.6",
+    input="Use the math_exp tool to add four plus four.",
+    tools=[
+        {
+            "type": "custom",
+            "name": "math_exp",
+            "description": "Creates valid mathematical expressions",
+            "format": {
+                "type": "grammar",
+                "syntax": "lark",
+                "definition": grammar,
+            },
+        }
+    ],
+)
+# → 工具输入被约束为合法数学表达式，如 "4 + 4"</code></pre>
+
+<div class="pair">
+  <p class="zh">CFG 使用的关键要点（踩坑指南）：</p>
+  <p class="en">Key ideas and best practices for grammars:</p>
+</div>
+
+<ul class="tight">
+  <li class="pair"><span class="zh"><strong>文法要尽量简单。</strong>太复杂会被 API 直接拒绝；复杂文法也更容易让模型"跑出分布外"（输出语法合法但语义错误、超长或重复）。</span><br><span class="en">Keep grammars simple. The API may reject overly complex grammars, and complex grammars often require iteration to keep the model from going out of distribution.</span></li>
+  <li class="pair"><span class="zh"><strong>lexer 先于 parser 运行。</strong>terminal（词法记号，约定大写）由 lexer 贪婪匹配（最长匹配优先），别把"一段自由文本"拆到多条规则里——要识别嵌在任意文本中的模式，就写成<strong>单个大 regex terminal</strong>。</span><br><span class="en">The lexer runs before the parser. Terminals (UPPERCASE by convention) are matched greedily, longest match wins. To recognize a pattern embedded in arbitrary text, express it as a single terminal; do not split free text across rules.</span></li>
+  <li class="pair"><span class="zh"><strong>规则（rule，约定小写）用来组合离散的 token</strong>，不是用来约束两个 terminal "之间的东西"。</span><br><span class="en">Use rules to compose discrete tokens, not to constrain "the stuff in between" two terminals.</span></li>
+  <li class="pair"><span class="zh"><strong>terminal 要简单、有界、自包含</strong>：用显式字符类和有界量词（<code>{0,10}</code>，别到处用无界的 <code>*</code>）；空白要显式处理，别依赖开放式的 <code>%ignore</code>。</span><br><span class="en">Keep terminals simple, bounded, and self-contained: explicit character classes and bounded quantifiers; treat whitespace explicitly rather than open-ended %ignore directives.</span></li>
+  <li class="pair"><span class="zh"><strong>正则是 Rust regex crate 语法</strong>（不是 Python 的 re）：不支持 lookaround、不支持懒惰修饰符（<code>*?</code>、<code>+?</code>、<code>??</code>）；pattern 必须单行，需要匹配换行用转义 <code>\n</code>。</span><br><span class="en">Regexes use the Rust regex crate syntax, not Python's re: no lookarounds, no lazy modifiers; the pattern must be on one line — use the escaped \n for newlines.</span></li>
+  <li class="pair"><span class="zh"><strong>排错：</strong>文法被拒→简化规则和 terminal；出现意外 token→检查 terminal 是否重叠（贪婪 lexer）；模型跑出分布外→收紧文法、迭代 prompt 和工具描述、或提高 reasoning effort。</span><br><span class="en">Troubleshooting: if the grammar is rejected, simplify; unexpected tokens → check for overlapping terminals; out-of-distribution drift → tighten the grammar, iterate on prompt and tool description, or raise reasoning effort.</span></li>
+</ul>
+
+<div class="pair">
+  <p class="zh">regex 语法的例子——把时间戳工具的输入约束为"月份 日 年 at 时间"格式：</p>
+  <p class="en">A regex CFG example constraining a timestamp tool's input format:</p>
+</div>
+
+<pre><code>grammar = r"^(?P&lt;month&gt;January|February|...|December)\s+(?P&lt;day&gt;\d{1,2})(?:st|nd|rd|th)?\s+(?P&lt;year&gt;\d{4})\s+at\s+(?P&lt;hour&gt;0?[1-9]|1[0-2])(?P&lt;ampm&gt;AM|PM)$"
+
+tools = [
+    {
+        "type": "custom",
+        "name": "timestamp",
+        "description": "Saves a timestamp in date + time in 24-hr format.",
+        "format": {
+            "type": "grammar",
+            "syntax": "regex",
+            "definition": grammar,
+        },
+    }
+]
+# → 模型传给工具的文本形如 "August 7th 2025 at 10AM"，且必被该正则约束</code></pre>
+
+<hr>
+
+<p style="font-size:.82rem; color:var(--ink-faint);">
+✍️ 作者：OpenAI · 本文档为学习用途的中英文对照整理，原文版权归 OpenAI 所有。文档为在线活页，抓取于 2026-08-11，后续以官网为准。<br>
+💡 读完有不懂的地方，直接问我。
+</p>
+
+<div class="lesson-nav">
+  <a href="../lessons/0002-how-tool-calling-works.html">← 回到第 0002 课</a>
+  <span>参考文档 · reference/openai-function-calling-guide.html</span>
+</div>
+
+</body>
+</html>

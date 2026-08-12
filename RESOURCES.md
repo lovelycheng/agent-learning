@@ -22,6 +22,12 @@
 ### 工具调用原理
 - [OpenAI Function Calling 指南](https://platform.openai.com/docs/guides/function-calling)
   Tool/Function Calling 的机制细节（schema、并行调用、finish_reason）。Use for: 理解 LLM 如何"决定"调工具。
+  📖 **中英文对照版已整理**：`reference/openai-function-calling-guide.html`（2026-08-11 抓取，官网为活页文档）
+- [Anthropic — Advanced Tool Use](https://www.anthropic.com/engineering/advanced-tool-use)
+  Anthropic 侧的工具调用私有扩展（2025-11-24 beta）：Tool Search Tool（defer_loading 按需加载）、Programmatic Tool Calling（代码编排调工具）、Tool Use Examples（input_examples 给调用样例）。Use for: 与 OpenAI 侧对比"厂商私有扩展"，理解工具规模化后的省 token 思路。
+- [Moonshot — Kimi API Tool Calls 指南](https://platform.moonshot.cn/docs/guide/use-kimi-api-to-complete-tool-calls)
+  本机学习用模型 Kimi K3 的官方 tool calling 文档。OpenAI Chat Completions 兼容协议。Use for: 第 0003 课动手调真实模型时的入参/返回结构核对。
+  📖 **速查版已整理**：`reference/kimi-k3-tool-calling.html`（2026-08-11 核实）
 
 ## Wisdom (Communities)
 

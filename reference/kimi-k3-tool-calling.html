@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kimi K3 · Tool Calling 入参 Schema 速查</title>
+<link rel="stylesheet" href="../assets/lesson.css">
+</head>
+<body>
+
+<h1>Kimi K3 · Tool Calling 入参 Schema 速查</h1>
+<p class="subtitle">Moonshot AI 开放平台 · 核实于 2026-08-11 · 配套第 0002 课</p>
+
+<p class="src-note" style="font-size:.82rem;color:#888;border-bottom:1px solid #e5e0d0;padding-bottom:1em;margin-bottom:2em;">
+来源：<a href="https://platform.moonshot.cn/docs/guide/use-kimi-api-to-complete-tool-calls">使用 Kimi API 完成工具调用（tool_calls）</a> · <a href="https://platform.moonshot.cn/docs/guide/use-official-tools">Kimi API 官方工具</a><br>
+本文档为课程速查整理，官方文档为活页，以官网为准。配套课程：<a href="../lessons/0002-how-tool-calling-works.html">第 0002 课 · Tool Calling</a>
+</p>
+
+<div class="callout">
+<span class="label">核心结论</span>
+<strong>Kimi K3 的 API 是 OpenAI Chat Completions 兼容协议。</strong>第 0002 课学的所有概念——tools 数组、tool_calls、role=tool、finish_reason——原样适用。和第 0002 课里 OpenAI <strong>Responses API</strong> 风格的差别只在包装：多一层 <code>function</code> 嵌套、<code>arguments</code> 是 JSON 字符串、结果消息要带 <code>tool_call_id</code>。
+</div>
+
+<h2>一次请求的完整入参</h2>
+
+<pre><code>POST https://api.moonshot.cn/v1/chat/completions
+Authorization: Bearer $MOONSHOT_API_KEY
+
+{
+  "model": "kimi-k3",
+  "messages": [
+    { "role": "system", "content": "你是电商客服助手……" },
+    { "role": "user",   "content": "我还有哪些券能用？" }
+  ],
+  "tools": [ /* 见下节 */ ],
+  "tool_choice": "auto",
+  "stream": false
+}</code></pre>
+
+<table>
+  <tr><th>字段</th><th>说明</th></tr>
+  <tr><td><code>model</code></td><td><code>kimi-k3</code>（本课程学习用模型）</td></tr>
+  <tr><td><code>messages</code></td><td>完整对话历史。role 取值：<code>system / user / assistant / tool</code>——和第 0002 课默写的序列完全一致</td></tr>
+  <tr><td><code>tools</code></td><td>工具定义数组（下节详解）。<strong>每轮请求都要带上</strong></td></tr>
+  <tr><td><code>tool_choice</code></td><td><code>"auto"</code>（默认，模型自行决定）/ <code>"none"</code> / 强制指定某个工具</td></tr>
+  <tr><td><code>stream</code></td><td>流式时 tool_calls 的 arguments 会分片，需自行拼接（见下文）</td></tr>
+</table>
+
+<h2>tools 数组：工具定义格式（Chat Completions 风格）</h2>
+
+<p>注意外层是 <code>{"type": "function", "function": {...}}</code> 的嵌套包装——这是和第 0002 课 OpenAI Responses 示例（扁平的 <code>name/description/parameters</code>）最直观的差别。内层 <code>parameters</code> 仍然是标准 JSON Schema。</p>
+
+<pre><code>{
+  "type": "function",
+  "function": {
+    "name": "search_user_coupons",
+    "description": "……",
+    "parameters": {
+      "type": "object",
+      "properties": { … },
+      "required": [ … ]
+    }
+  }
+}</code></pre>
+
+<ul>
+  <li><code>name</code> 命名规则：英文字母、数字、连字符、下划线</li>
+  <li><code>description</code> 写给模型看的"使用说明书"——ACI 那套标准在这里完全适用</li>
+  <li><code>parameters.type</code> 固定 <code>"object"</code>（让模型生成 JSON Object 参数）</li>
+</ul>
+
+<h2>实战：你的 search_user_coupons · Kimi K3 完整格式</h2>
+
+<p>第 0002 课动手任务 1 的成品，翻成 Kimi K3 可直接提交的格式：</p>
+
+<pre><code>{
+  "type": "function",
+  "function": {
+    "name": "search_user_coupons",
+    "description": "查询指定用户的全部卡券列表（含已使用、已过期），返回券号、券类型、面额、状态、有效期。当需要回答'用户现在有哪些券''某张券还能不能用'时调用。",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "用户 ID，19 位数字字符串，如 1234567890123456789"
+        }
+      },
+      "required": ["userId"],
+      "additionalProperties": false
+    }
+  }
+}</code></pre>
+
+<h2>模型的返回：tool_calls 结构</h2>
+
+<pre><code>{
+  "choices": [{
+    "message": {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [{
+        "id": "call_abc123",
+        "type": "function",
+        "function": {
+          "name": "search_user_coupons",
+          "arguments": "{\"userId\":\"1234567890123456789\"}"
+        }
+      }]
+    },
+    "finish_reason": "tool_calls"
+  }]
+}</code></pre>
+
+<ul>
+  <li><strong><code>arguments</code> 是 JSON 字符串</strong>，你的代码要先 <code>JSON.parse</code> 再用（Responses API 示例里是对象——两家细节差异之一）</li>
+  <li><code>id</code>（<code>call_abc123</code>）必须原样带回下一轮——它是调用和结果的"配对口令"</li>
+  <li><code>finish_reason: "tool_calls"</code> = 循环未完；<code>"stop"</code> = 最终回答</li>
+</ul>
+
+<h2>回传结果：role=tool + tool_call_id</h2>
+
+<p>执行完工具后，追加两条消息再请求——这就是第 0002 课任务 2 默写序列在 Kimi 里的具体形态：</p>
+
+<pre><code>// ① assistant 的 tool_calls 消息要原样带回（官方示例建议保留 role/content/tool_calls 三个字段）
+messages.append({
+  "role": "assistant",
+  "content": message.content,
+  "tool_calls": message.tool_calls
+})
+
+// ② 工具结果：role=tool，tool_call_id 与上面的 id 配对
+messages.append({
+  "role": "tool",
+  "tool_call_id": "call_abc123",
+  "content": "{\"coupons\":[{\"couponNo\":\"C888\",\"status\":\"UNUSED\",\"statusDesc\":\"未使用\"}]}"
+})
+
+// ③ 带着完整历史再次请求 → 模型给出最终回答（finish_reason: stop）</code></pre>
+
+<p>多个 tool_calls 并行返回时，每个调用各 append 一条 role=tool 消息，靠 <code>tool_call_id</code> 一一对应。</p>
+
+<h2>流式输出的注意点</h2>
+
+<p><code>stream: true</code> 时，tool_calls 通过 <code>delta.tool_calls</code> 分片下发：<code>function.name</code> 先到，<code>arguments</code> 像 content 一样<strong>逐段到达、按 <code>index</code> 归位、自行字符串拼接</strong>，拼完再 parse。官方文档有完整的 JS/Python 拼装示例，第 0003 课用 Spring AI 时框架会替你拼好。</p>
+
+<h2>官方内置工具（了解即可）</h2>
+
+<p>Kimi 提供官方工具（如联网搜索 <code>moonshot/web-search:latest</code>）：先 <code>GET /formulas/{uri}/tools</code> 拿工具声明，加入 tools 数组后走完全相同的 tool_calls 循环，执行时调 <code>POST /formulas/{uri}/fibers</code>。概念上对应 OpenAI 的 built-in tools。</p>
+
+<h2>三家格式速查表</h2>
+
+<table>
+  <tr><th></th><th>OpenAI Responses API</th><th><strong>Kimi K3</strong>（= OpenAI Chat Completions 风格）</th><th>Anthropic Messages API</th></tr>
+  <tr><td>工具定义包装</td><td><code>{name, description, parameters}</code>（扁平）</td><td><code>{type:"function", function:{name, description, parameters}}</code></td><td><code>{name, description, input_schema}</code></td></tr>
+  <tr><td>模型的调用</td><td>output 里的 <code>function_call</code> 项</td><td><code>message.tool_calls[]</code></td><td>content 里的 <code>tool_use</code> 块</td></tr>
+  <tr><td>调用 ID</td><td><code>call_id</code></td><td><code>id</code>（回传时叫 <code>tool_call_id</code>）</td><td><code>id</code>（回传时叫 <code>tool_use_id</code>）</td></tr>
+  <tr><td>参数载体</td><td><code>arguments</code>（JSON 字符串）</td><td><code>function.arguments</code>（JSON 字符串）</td><td><code>input</code>（对象）</td></tr>
+  <tr><td>结果回传</td><td><code>function_call_output</code> 项</td><td>独立 <code>role=tool</code> 消息</td><td>下一条 user 消息里的 <code>tool_result</code> 块</td></tr>
+</table>
+
+<div class="callout">
+<span class="label">第 0003 课预告</span>
+Spring AI 对 OpenAI 兼容端点的支持意味着：接入 Kimi K3 大概率只需把 <code>spring.ai.openai.base-url</code> 指向 <code>https://api.moonshot.cn</code>、配上 api-key 和 <code>model=kimi-k3</code>，ChatClient 的 Tool Calling 代码一行不改。第 0003 课我们实测验证。
+</div>
+
+<hr>
+<p style="font-size:.82rem;color:#888;">
+📖 核实于 2026-08-11，来源见文首。💡 有看不懂的字段，直接问我。
+</p>
+
+<div class="lesson-nav">
+  <a href="../lessons/0002-how-tool-calling-works.html">← 回到第 0002 课</a>
+  <span>参考文档 · reference/kimi-k3-tool-calling.html</span>
+</div>
+
+</body>
+</html>

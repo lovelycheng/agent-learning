@@ -42,6 +42,13 @@
   <dd>LLM 不直接执行动作，而是输出一个结构化的"调用请求"（工具名 + 参数 JSON），由你的代码真正去执行，再把结果喂回给 LLM。
   <span class="eg">对应你的：queryOrder()、checkCouponStatus()、issueCoupon() 这些 Service 方法被包装成工具。</span></dd>
 
+  <dt><span class="en-term">tool_calls（工具调用请求）</span><span class="tag">第 0002 课</span></dt>
+  <dd>assistant 消息里的结构化字段：要调的工具名 + 参数 JSON。LLM 用它表达"我想调这个"的<strong>请求</strong>，真正的执行由你的代码完成。返回里 <code>finish_reason=tool_calls</code> 表示循环未完。
+  <span class="eg">例：{"name":"queryOrders","arguments":{"userId":"u1001","status":"UNPAID"}}——此刻 LLM 手里还没有任何订单数据。</span></dd>
+
+  <dt><span class="en-term">Tool message（工具结果消息，role=tool）</span><span class="tag">第 0002 课</span></dt>
+  <dd>工具执行完后，把结果以 <code>role=tool</code> 的消息追加进 messages，作为下一轮 LLM 推理的"观察"（Observation）。API 无状态，每轮都要带上全部历史消息——这是多轮 Agent 费 token 的根源。</dd>
+
   <dt><span class="en-term">Augmented LLM（增强型 LLM）</span><span class="tag">参考文档</span></dt>
   <dd>被检索（retrieval）、工具（tools）、记忆（memory）增强的 LLM，是 agentic system 的基本构建块。</dd>
 </dl>
@@ -67,6 +74,10 @@
 
 <h2>工具设计与落地</h2>
 <dl class="glossary">
+
+  <dt><span class="en-term">JSON Schema</span><span class="tag">第 0002 课</span></dt>
+  <dd>描述 JSON 数据结构的公开规范（json-schema.org），工具定义里 <code>parameters</code> 部分用的就是它（type/properties/required/enum 等）。与 OpenAPI/Swagger 描述请求体同源。注意分层：参数描述 = JSON Schema（行业标准）；外层包装 = 各模型厂商私有格式；MCP 协议里描述工具参数同样用 JSON Schema。
+  <span class="eg">类比：JSON Schema ≈ 给 LLM 看的 Swagger。</span></dd>
 
   <dt><span class="en-term">Poka-yoke（防错 / 防呆设计）</span><span class="tag">参考文档</span></dt>
   <dd>日语 ポカヨケ，丰田生产方式的防错概念：<strong>不靠人小心，而把结构设计成"根本错不了"</strong>。在 Agent 里指把工具参数设计成模型很难用错（枚举代替自由文本、强制绝对路径、参数名明确表意）。
@@ -108,7 +119,7 @@
 
 <hr>
 <p style="font-size:.82rem;color:var(--ink-faint);">
-📖 持续更新。遇到新术语随时让我补进来。配套：<a href="../lessons/0001-what-is-an-agent.html">第 0001 课</a> · <a href="building-effective-agents.html">《Building Effective Agents》中英对照</a>
+📖 持续更新。遇到新术语随时让我补进来。配套：<a href="../lessons/0001-what-is-an-agent.html">第 0001 课</a> · <a href="../lessons/0002-how-tool-calling-works.html">第 0002 课</a> · <a href="building-effective-agents.html">《Building Effective Agents》中英对照</a>
 </p>
 
 </body>

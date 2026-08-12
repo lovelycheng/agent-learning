@@ -111,6 +111,58 @@ th { font-weight: 600; border-bottom: 2px solid var(--ink); }
 dl.glossary dt { font-weight: 600; margin-top: 1em; }
 dl.glossary dd { margin-left: 0; color: var(--ink-soft); }
 
+/* ---- Tool-calling loop simulator (assets/tool-loop-sim.js) ---- */
+.tool-loop-sim {
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: #fff;
+  margin: 2em 0;
+  padding: 1.2em 1.4em;
+  font-size: .92rem;
+}
+.sim-tools summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.sim-tools pre { font-size: .78rem; max-height: 16em; overflow: auto; }
+.sim-msgs { margin: 1em 0; max-height: 22em; overflow-y: auto; }
+.sim-msg {
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--ink-faint);
+  border-radius: 6px;
+  padding: .5em .9em;
+  margin: .5em 0;
+  background: var(--paper);
+}
+.sim-msg.new { border-left-color: var(--accent); background: var(--accent-soft); }
+.sim-msg.role-tool { border-left-color: var(--good); }
+.sim-msg.role-tool.new { border-left-color: var(--good); background: #edf7ed; }
+.sim-msg p { margin: .3em 0 0; }
+.sim-role {
+  display: inline-block;
+  font-size: .72rem;
+  font-weight: 600;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+.sim-finish { float: right; font-size: .72rem; font-family: "JetBrains Mono", Consolas, monospace; color: var(--ink-faint); }
+.sim-msg pre, .sim-call { font-size: .78rem; margin: .4em 0 0; padding: .6em .8em; }
+.sim-note { border-top: 1px dashed var(--rule); padding-top: .8em; }
+.sim-note p { margin: .3em 0; }
+.sim-code { font-size: .8rem; }
+.sim-controls { display: flex; align-items: center; gap: .8em; margin-top: 1em; }
+.sim-btn {
+  font-family: inherit;
+  font-size: .85rem;
+  padding: .4em 1em;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper);
+  cursor: pointer;
+}
+.sim-btn:hover:not([disabled]) { border-color: var(--accent); }
+.sim-btn[disabled] { opacity: .4; cursor: default; }
+.sim-count { color: var(--ink-faint); font-size: .85rem; }
+.sim-reset { margin-left: auto; }
+
 /* ---- Agent loop diagram (pure CSS) ---- */
 .loop-diagram {
   display: flex;

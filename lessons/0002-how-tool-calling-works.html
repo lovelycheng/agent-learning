@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 0002 课 · Tool Calling：LLM 是怎么"调"你的接口的</title>
+<link rel="stylesheet" href="../assets/lesson.css">
+</head>
+<body>
+
+<h1>Tool Calling：LLM 是怎么"调"你的接口的</h1>
+<p class="subtitle">第 0002 课 · 拆开一次工具调用的完整机制 · 约 12 分钟</p>
+
+<p>
+<a href="0001-what-is-an-agent.html">第 0001 课</a>结尾留了一个问题：<strong>LLM 怎么知道有哪些工具可以调？</strong>
+这节课把 Tool Calling 的机制彻底拆开。学完后你会知道：一次工具调用在协议层面到底发生了什么——这是后面在 Java 里写代码、排错的一切基础。
+</p>
+
+<h2>答案一：你把工具"说明书"随请求发给 LLM</h2>
+
+<p>
+LLM 并不会自己发现你的系统里有什么接口。每一次请求，你的代码都会把一个 <code>tools</code> 数组一起发给模型——里面是每个工具的结构化描述：<strong>名称、自然语言描述、参数的 JSON Schema</strong>。模型读完这些"说明书"，才知道自己有哪些工具可用、每个工具要什么参数。
+</p>
+
+<pre><code>{
+  "name": "queryOrders",
+  "description": "查询用户的订单列表。当需要知道用户买过什么、
+                  某笔订单的状态时调用。",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "userId":    { "type": "string", "description": "用户 ID，如 u1001" },
+      "status":    { "type": "string", "enum": ["UNPAID","PAID","SHIPPED","REFUNDED"] },
+      "timeRange": { "type": "string", "description": "时间范围，如 last_month" }
+    },
+    "required": ["userId"]
+  }
+}</code></pre>
+
+<p>
+这就是为什么说<strong>工具描述和提示词一样重要</strong>：模型只能看到你给的这份说明书来决定"调不调、怎么传参"。描述含糊、参数名表意不清，模型就会用错——Anthropic 把这叫做 <a href="../reference/glossary.html">ACI（Agent-Computer Interface）</a> 设计，原则就一条：<em>像给团队里的初级工程师写 docstring 一样写工具描述</em>。
+</p>
+
+<h2>答案二：LLM 从不执行工具——它只"请求"</h2>
+
+<p>这是新手最容易误解的一点。LLM 决定要用某个工具时，它<strong>不会去执行任何代码</strong>，只是在返回的消息里输出一个结构化字段 <code>tool_calls</code>：</p>
+
+<pre><code>{
+  "role": "assistant",
+  "tool_calls": [{
+    "id": "call_1",
+    "name": "queryOrders",
+    "arguments": { "userId": "u1001", "status": "UNPAID", "timeRange": "last_month" }
+  }],
+  "finish_reason": "tool_calls"   // ← "循环还没完，去执行工具"
+}</code></pre>
+
+<p>
+然后由<strong>你的代码</strong>解析这个请求、路由到对应的 Service 方法、真正执行，再把结果作为一条 <code>role=tool</code> 的消息追加进对话历史，再次请求 LLM。
+</p>
+
+<div class="callout">
+<span class="label">核心认知</span>
+<strong>LLM 输出的是"调用请求"，不是调用本身。执行权永远在你的代码手里。</strong>
+这意味着权限校验、超时、重试、审计日志全都可在你的侧做——这正是企业落地的关键。
+</div>
+
+<h2>完整循环走一遍（点一点）</h2>
+
+<p>
+沿用第 0001 课的场景：<em>"帮我看看用户 u1001 上个月那张未支付的订单，还能不能用新人券？"</em>
+点"下一步"，逐条看 messages 数组是怎么变长的（高亮 = 本轮新增）：
+</p>
+
+<div class="tool-loop-sim"></div>
+
+<p style="font-size:.85rem;color:#888;">
+注：真实 API 里 <code>arguments</code> 是 JSON 字符串、字段名带 <code>function.name</code> 等包装，上面做了可读性简化。语义完全一致。
+</p>
+
+<h2>三个容易忽略的事实</h2>
+
+<ol>
+  <li><strong>API 是无状态的，"记忆"= 每轮带上全部历史。</strong>
+  你在模拟器里看到 messages 数组不断变长——每一轮请求都要把 system、user、所有 assistant/tool 消息原样发回去。这就是为什么多轮 Agent <strong>费 token</strong>：第 3 次请求的成本 ≈ 前 3 轮所有内容之和。后面讲成本控制时这会是主角。</li>
+
+  <li><strong>工具描述的质量直接决定调用质量。</strong>
+  参数用枚举代替自由文本（<code>status: enum[UNPAID, PAID, ...]</code> 而不是随便填字符串）、名字见名知意——这就是 <a href="../reference/glossary.html">poka-yoke（防呆设计）</a>：把工具设计成"模型很难用错"。</li>
+
+  <li><strong><code>finish_reason</code> 是循环的退出信号。</strong>
+  <code>tool_calls</code> = 继续执行工具；<code>stop</code> = 模型给出最终回答，循环结束。你在 Java 里写的循环，退出条件就是判断它。</li>
+</ol>
+
+<h2>小测验 · 检验一下理解</h2>
+
+<div class="quiz" data-answer="1">
+  <p class="q-title">1. 一次 Tool Calling 里，真正执行 queryOrders() 的是谁？</p>
+  <button class="q-option">LLM 模型自己在云端执行</button>
+  <button class="q-option">你的后端 Java 代码执行</button>
+  <button class="q-option">模型厂商的远端服务器执行</button>
+  <button class="q-option">浏览器里的 JavaScript 执行</button>
+  <p class="q-feedback"
+     data-correct="✓ 对。LLM 只输出调用请求，解析、路由、执行全在你的代码里——所以权限和超时才可控。"
+     data-wrong="✗ 再想想——LLM 从来不执行工具，它只在返回的消息里输出 tool_calls 请求。"></p>
+</div>
+
+<div class="quiz" data-answer="3">
+  <p class="q-title">2. LLM 返回 tool_calls 的那一刻，订单数据查到了吗？</p>
+  <button class="q-option">查到了，模型内部直连数据库</button>
+  <button class="q-option">查到了，结果藏在调用参数里</button>
+  <button class="q-option">不确定，要看具体模型的实现</button>
+  <button class="q-option">没有，它只是发出了调用请求</button>
+  <p class="q-feedback"
+     data-correct="✓ 对。tool_calls 只是'我想查'的请求，数据要等你的代码执行完、以 role=tool 消息喂回去，LLM 下一轮才能'看到'。"
+     data-wrong="✗ 那一刻 LLM 手里只有'想查什么'的意图，还没有任何数据。数据在工具执行后的 tool 消息里。"></p>
+</div>
+
+<div class="quiz" data-answer="0">
+  <p class="q-title">3. 想让 LLM 选对工具、传对参数，最该打磨的是？</p>
+  <button class="q-option">工具的名称、描述、参数 Schema</button>
+  <button class="q-option">工具对应的 Java 类全限定名</button>
+  <button class="q-option">工具执行的超时与重试配置项</button>
+  <button class="q-option">每次调用预计消耗的 token 数</button>
+  <p class="q-feedback"
+     data-correct="✓ 对。模型能看到的只有 tools 数组里的说明书——描述写得好，模型才选得对、传得准（ACI / poka-yoke）。"
+     data-wrong="✗ 那些对你的代码很重要，但模型根本看不到它们。模型只能看到 tools 数组里的名称、描述和参数 Schema。"></p>
+</div>
+
+<h2>动手任务 · 5 分钟</h2>
+
+<p>两个小任务，第二个不看答案凭记忆做（回忆比重看更利于长期记忆）：</p>
+
+<ol>
+  <li><strong>写一个真实的工具说明书。</strong>从 mss-coupon-service 域挑<strong>一个</strong>你熟悉的方法（比如 <code>checkCouponStatus(couponNo)</code> 或 <code>issueCoupon(...)</code>），按上面的格式写出它的工具定义 JSON：<code>name</code> / <code>description</code> / <code>parameters</code>。重点打磨 description——想象它的读者是一个完全不懂你们业务的新工程师。写完发给我，我按"模型视角"帮你 review 会不会用错。</li>
+  <li><strong>凭记忆默写消息序列。</strong>合上这个页面，在纸上写出"两次工具调用 + 最终回答"的完整循环里，messages 数组依次出现哪些 <code>role</code>？（提示：共 6 条）写完再回模拟器点一遍核对。</li>
+</ol>
+
+<h2>延伸阅读（这节课的权威来源）</h2>
+
+<ul>
+  <li>📄 <strong><a href="https://platform.openai.com/docs/guides/function-calling">OpenAI — Function Calling 指南</a></strong>（<a href="../reference/openai-function-calling-guide.html">中英对照本地版</a>）：本课机制细节的主要来源。重点看 tools 参数和 tool_calls 返回结构，15 分钟。</li>
+  <li>📄 <a href="../reference/building-effective-agents.html">《Building Effective Agents》中英对照</a>：重读其中"Tools"一节——"工具设计和提示词一样重要"的出处。</li>
+  <li>📖 <a href="../reference/glossary.html">术语表</a>：本课新词 tool_calls、role=tool 已收录。</li>
+</ul>
+
+<div class="callout">
+<span class="label">下一步</span>
+第 0003 课动手升级：在你的 Java 环境里<strong>把这个循环真实跑起来</strong>——让一个真实的 LLM 调一次你写的工具（查真实数据库），亲眼看循环转起来。
+<br><br>
+💡 <strong>有任何不清楚的地方，直接问我。</strong>比如"模型为什么会选错工具？""历史太长爆 token 怎么办？"——现在问，现在就答。
+</div>
+
+<div class="lesson-nav">
+  <a href="0001-what-is-an-agent.html">← 第 0001 课：Agent 到底是什么</a>
+  <span>下一课：在 Java 里跑通 Tool Calling →</span>
+</div>
+
+<script>
+window.TOOL_LOOP_SCENARIO = {
+  tools: [
+    {
+      "type": "function",
+      "function": {
+        "name": "queryOrders",
+        "description": "查询用户的订单列表。当需要知道用户买过什么、某笔订单的状态时调用。",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "userId":    { "type": "string", "description": "用户 ID，如 u1001" },
+            "status":    { "type": "string", "enum": ["UNPAID", "PAID", "SHIPPED", "REFUNDED"], "description": "订单状态过滤" },
+            "timeRange": { "type": "string", "description": "时间范围，如 last_month" }
+          },
+          "required": ["userId"]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "checkCouponEligibility",
+        "description": "校验某用户是否满足某类优惠券的使用条件，返回是否符合及原因。",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "userId":     { "type": "string", "description": "用户 ID" },
+            "couponType": { "type": "string", "enum": ["NEW_USER", "FULL_REDUCTION"], "description": "券类型" }
+          },
+          "required": ["userId", "couponType"]
+        }
+      }
+    }
+  ],
+  steps: [
+    {
+      title: "第 1 步 · 你的代码发出第一次请求",
+      note: "messages 里现在只有 system 和 user 两条消息。注意：<strong>tools 数组随每一次请求一起发送</strong>——LLM 就是这样\"知道\"有哪些工具的。",
+      add: [
+        { role: "system", content: "你是电商客服助手。回答订单/优惠券问题时，必须先调用工具获取真实数据，不许编造。" },
+        { role: "user", content: "帮我看看用户 u1001 上个月那张未支付的订单，还能不能用新人券？" }
+      ]
+    },
+    {
+      title: "第 2 步 · LLM 返回：它决定先调 queryOrders",
+      note: "LLM <strong>没有执行任何查询</strong>——它只是返回一条 assistant 消息，里面带结构化的 tool_calls。finish_reason=tool_calls 是在告诉你：\"循环还没完，去执行工具。\"",
+      add: [
+        { role: "assistant",
+          toolCalls: [{ id: "call_1", name: "queryOrders", arguments: { userId: "u1001", status: "UNPAID", timeRange: "last_month" } }],
+          finish: "tool_calls" }
+      ]
+    },
+    {
+      title: "第 3 步 · 你的代码真正执行查询",
+      note: "这一步 LLM 完全不参与。你的 Java 代码解析 tool_calls、路由到对应方法执行——<strong>执行权永远在你手里</strong>。",
+      code: "OrderQuery q = parse(toolCall.getArguments());\nList<OrderDTO> orders = orderService.queryOrders(q);\n// → [{ \"orderNo\": \"D12345\", \"item\": \"某车型\", \"status\": \"UNPAID\" }]",
+      add: []
+    },
+    {
+      title: "第 4 步 · 结果作为 role=tool 消息追加，再次请求 LLM",
+      note: "注意 messages 在<strong>不断变长</strong>——API 是无状态的，每一轮都要带上全部历史。这就是\"记忆\"的真相，也是多轮 Agent 费 token 的原因。",
+      add: [
+        { role: "tool", name: "queryOrders",
+          json: "{ \"orders\": [{ \"orderNo\": \"D12345\", \"item\": \"某车型\", \"status\": \"UNPAID\" }] }" }
+      ]
+    },
+    {
+      title: "第 5 步 · LLM 再思考：订单有了，现在查券资格",
+      note: "上一轮\"观察\"到了订单存在，LLM 决定下一步调 checkCouponEligibility。<strong>调哪个、传什么参数，仍然是它自己决定的。</strong>",
+      add: [
+        { role: "assistant",
+          toolCalls: [{ id: "call_2", name: "checkCouponEligibility", arguments: { userId: "u1001", couponType: "NEW_USER" } }],
+          finish: "tool_calls" }
+      ]
+    },
+    {
+      title: "第 6 步 · 再次执行 + 追加结果 + 再请求",
+      note: "同样的循环又转了一圈：执行 → tool 消息 → 带着更长的历史再次请求。",
+      code: "EligibilityDTO r = couponService.checkEligibility(\"u1001\", CouponType.NEW_USER);\n// → { \"eligible\": false, \"reason\": \"用户已完成首单，不符合新人券条件\" }",
+      add: [
+        { role: "tool", name: "checkCouponEligibility",
+          json: "{ \"eligible\": false, \"reason\": \"用户已完成首单，不符合新人券条件\" }" }
+      ]
+    },
+    {
+      title: "第 7 步 · LLM 给出最终回答，循环结束",
+      note: "这次没有 tool_calls、finish_reason=stop——循环退出条件达成。全程：2 次工具调用、3 次 LLM 请求。",
+      add: [
+        { role: "assistant",
+          content: "用户 u1001 上个月的订单 D12345（某车型）确实还未支付。但该用户此前已完成过首单，不再符合新人券的使用条件，所以这张订单无法使用新人券。",
+          finish: "stop" }
+      ]
+    }
+  ]
+};
+</script>
+<script src="../assets/tool-loop-sim.js"></script>
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

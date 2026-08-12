@@ -5,6 +5,7 @@
 - Agent 方向零基础，但工程功底扎实，接受概念快
 - 偏好：项目驱动，边做边学；不要纯理论轰炸
 - 沟通语言：中文
+- **本机学习用模型：Kimi K3（Moonshot API，OpenAI Chat Completions 兼容，base-url https://api.moonshot.cn/v1）**——第 0003 课的动手 demo 直接用 K3，参考 `reference/kimi-k3-tool-calling.html`
 
 ## 教学策略
 - 每个 lesson 绑定一个能在他环境里跑的小产物（不追求完整项目，追求"今天多懂一块"）
